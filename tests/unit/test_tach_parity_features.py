@@ -7,6 +7,7 @@ from pathlib import Path
 from click.testing import CliRunner
 
 from buttress.cli.entrypoint import cli
+from buttress.configuration.loader import load_raw_toml
 from buttress.contracts.module_policy import ModulePolicyContract
 from buttress.domain.graph import DependencyGraph
 from buttress.domain.import_statement import ImportKind, ImportStatement
@@ -114,6 +115,41 @@ depends_on = []
         # Interactive with simulated inputs
         res_interactive = runner.invoke(cli, ["--root", str(repo), "sync", "--interactive"], input="y\n")
         assert res_interactive.exit_code == 0
+
+    def test_sync_interactive_dry_run_leaves_config_unchanged(self, tmp_path: Path) -> None:
+        repo = tmp_path / "repo"
+        src_dir = repo / "src" / "pkg"
+        src_dir.mkdir(parents=True)
+        (src_dir / "__init__.py").write_text("", encoding="utf-8")
+        (src_dir / "a.py").write_text("import pkg.b\n", encoding="utf-8")
+        (src_dir / "b.py").write_text("X = 1\n", encoding="utf-8")
+
+        config_file = repo / "buttress.toml"
+        config_file.write_text("""
+source_roots = ["src"]
+project_packages = ["pkg"]
+
+[[modules]]
+path = "pkg.a"
+depends_on = []
+
+[[modules]]
+path = "pkg.b"
+depends_on = []
+""", encoding="utf-8")
+        original = config_file.read_bytes()
+
+        runner = CliRunner()
+        res_dry = runner.invoke(cli, ["--root", str(repo), "sync", "--interactive", "--dry-run"], input="y\n")
+        assert res_dry.exit_code == 0, res_dry.output
+        assert "Add dependency 'pkg.b'?" in res_dry.output
+        assert "No configuration changes were applied (dry run)" in res_dry.output
+        assert config_file.read_bytes() == original
+
+        res_write = runner.invoke(cli, ["--root", str(repo), "sync", "--interactive"], input="y\n")
+        assert res_write.exit_code == 0, res_write.output
+        assert "Successfully applied approved dependencies" in res_write.output
+        assert load_raw_toml(config_file)["modules"][0] == {"path": "pkg.a", "depends_on": ["pkg.b"]}
 
 
 class TestPublicInterfaceDiagnostics:

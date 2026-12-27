@@ -156,9 +156,11 @@ def sync_cmd(
 
             accepted_proposals[mod_path] = sorted(list(set(approved_deps)))
 
-        # Save accepted proposals
-        _, changed = sync_service.apply_sync(config_file, accepted_proposals, dry_run=False)
-        if changed:
+        # Save accepted proposals (previewed only when --dry-run is set)
+        _, changed = sync_service.apply_sync(config_file, accepted_proposals, dry_run=dry_run)
+        if changed and dry_run:
+            console.print("\n[yellow]No configuration changes were applied (dry run).[/yellow]\n")
+        elif changed:
             console.print(f"\n[bold green]✓ Successfully applied approved dependencies to {config_file.name}.[/bold green]\n")
         else:
             console.print("\n[dim]No changes were accepted.[/dim]\n")
